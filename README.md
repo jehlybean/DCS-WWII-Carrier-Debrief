@@ -8,7 +8,7 @@ built for F4U Corsairs on Essex-class carriers.
 >   DCSServerBot plugin; it does not run on its own.
 > - **For full grading, [GTFreeFlyer's WWII Carrier Recovery script](https://github.com/GTFreeFlyer/DCS_WWII_Carrier_Recovery)
 >   is required** in the mission. Without it you still get the trap sheet, but no LSO grade, deductions,
->   bolter or wave-off sheets, or greenie-board colours.
+>   bolter or wave-off sheets, or greenie-board colors.
 
 After every recovery the bot posts a trap sheet to your Discord channel:
 
