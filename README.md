@@ -72,7 +72,7 @@ when they fly the pattern his script expects (entering its initial zone behind t
 | DCS World dedicated server, mission with F4U-1D or F4U-1D Mk.IV (`F4U-1D_CW`) and an Essex-class carrier | Everything | **Required** |
 | Debrief Recorder (`Debrief_Recorder_v0_4_3.lua`, included) in the mission | Everything | **Required** |
 | Python packages matplotlib, numpy, Pillow in the bot's environment (`requirements.txt`) | Drawing the sheets | **Required** |
-| [GTFreeFlyer's WWII Carrier Recovery script](https://github.com/GTFreeFlyer/DCS_WWII_Carrier_Recovery) v2.6 in the mission | LSO grade, deductions, wire, bolter/wave-off sheets, cut and wave-off signal, greenie-board colours | **Required for full grading** |
+| [GTFreeFlyer's WWII Carrier Recovery script](https://github.com/GTFreeFlyer/DCS_WWII_Carrier_Recovery) v2.6 in the mission | LSO grade, deductions, wire, bolter/wave-off sheets, cut and wave-off signal, greenie-board colors | **Required for full grading** |
 
 ## Install
 
