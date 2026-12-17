@@ -1,7 +1,0 @@
-Header photograph (wwii_trapsheet_v2/header_photo.png)
-=====================================================
-U.S. Navy photograph: F4U Corsair making the 5,000th landing aboard USS Takanis Bay (CVE-89), circa 1944.
-Author: U.S. Navy. Public domain in the United States (work of the U.S. federal government).
-Source: https://commons.wikimedia.org/wiki/File:F4U-1_Corsair_landing_aboard_USS_Takanis_Bay_(CVE-89),_circa_in_1944.jpg
-
-Period context only: it shows an escort carrier, not the carrier in the mission.
