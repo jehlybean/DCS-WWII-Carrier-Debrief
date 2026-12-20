@@ -18,6 +18,8 @@ DEFAULT:
 
   # --- trap sheet ---------------------------------------------------------------------------------------
   renderer: trapsheet            # trapsheet (current sheet, default), trapsheet_v30, trapsheet_v2, or classic
+  time_zone: UTC                 # date/time on the sheet: UTC, local (server clock), a zone name such as
+                                 # America/Los_Angeles, or off
   distance_units: yards          # yards (as GTFreeFlyer's script reports them) or feet; heights stay in feet
   signal_label: simple           # LSO cut / wave-off label: simple (just CUT / WAVE-OFF) or detailed
   show_gear: true                # show when the gear came down (needs recorder v0.4.4)

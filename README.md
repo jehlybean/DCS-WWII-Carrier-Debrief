@@ -1,6 +1,6 @@
 # WWII Carrier Debrief for DCSServerBot
 
-**Current release: v1.1.0.** See [CHANGELOG.md](CHANGELOG.md) for what changed.
+**Current release: v1.2.0.** See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 Live carrier-landing trap sheets and a greenie board on Discord for WWII carrier operations in DCS World,
 built for F4U Corsairs on Essex-class carriers.
@@ -106,6 +106,7 @@ See [INSTALL.md](INSTALL.md).
 | `dcs_log_path` | "" | Full path to the server's dcs.log |
 | `reports_path` | tools/wwii_carrier_debrief/recoveries | Where sheets and pass files are saved |
 | `renderer` | trapsheet | `trapsheet` (current), `trapsheet_v30`, `trapsheet_v2` or `classic` |
+| `time_zone` | UTC | Date and time on the sheet: `UTC`, `local` (the server's clock), a zone name such as `America/Los_Angeles`, or `off` |
 | `distance_units` | yards | Horizontal distances on the sheet in `yards` (as GTFreeFlyer's script reports them) or `feet`. Heights, lineup and airspeed are unchanged |
 | `show_gear` | true | Show when the gear came down (and warn if it was still up in the groove) |
 | `show_flaps` | true | Show flaps 30° and full, the flap band under the airspeed, and warn if under 30° in the groove |

@@ -114,7 +114,9 @@ class WWIIDebrief(Plugin):
         path = directory / "sheet_settings.json"
         signal = "detailed" if str(cfg.get("signal_label", "simple") or "").strip().lower() == "detailed" else "simple"
         shown = {f"show_{k}": self._switch(cfg, f"show_{k}") for k in ("gear", "flaps", "hook")}
-        text = json.dumps(dict({"distance_units": units, "signal_label": signal}, **self._branding(cfg), **shown),
+        zone = str(cfg.get("time_zone", "UTC") or "UTC").strip()
+        text = json.dumps(dict({"distance_units": units, "signal_label": signal, "time_zone": zone},
+                               **self._branding(cfg), **shown),
                           indent=1)
         try:
             if not path.is_file() or path.read_text(encoding="utf-8") != text:
@@ -168,7 +170,8 @@ class WWIIDebrief(Plugin):
 
     def _ignore_before(self, cfg):
         days = [d for d in self._retention(cfg) if d]
-        return datetime.now() - timedelta(days=min(days) - 1) if days else None
+        # dcs.log stamps are UTC, so the cutoff is too.
+        return datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=min(days) - 1) if days else None
 
     def _cleanup(self, cfg, directory):
         """Delete trap-sheet PNGs and pass JSON files older than the configured number of days."""
@@ -385,6 +388,11 @@ class WWIIDebrief(Plugin):
             description=self._wwii_description(metadata, await self._signal_line(metadata)),
             color=self._color(),
         )
+        try:   # Discord shows this in each reader's own time zone
+            embed.timestamp = datetime.strptime(str(metadata.get("recorded_utc")), "%Y-%m-%dT%H:%M:%SZ").replace(
+                tzinfo=timezone.utc)
+        except (TypeError, ValueError):
+            pass
 
         embed.add_field(
             name="Pilot",

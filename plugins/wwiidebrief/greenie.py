@@ -46,6 +46,14 @@ def category(p):
     return {'A': 'ok', 'B': 'fair', 'C': 'nograde'}.get(g, 'cut')
 
 
+def _recorded(data):
+    """The pass's own time (recorded_utc), if the record has one; older records fall back to the file time."""
+    try:
+        return datetime.strptime(str(data.get('recorded_utc')), '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
 def load_passes(directory):
     """All passes, oldest first."""
     out = []
@@ -82,7 +90,7 @@ def load_passes(directory):
             'aircraft': data.get('aircraft_type'), 'carrier': data.get('carrier_name'),
             'grade': g.get('grade'), 'score': g.get('score'), 'wire': g.get('wire'),
             'reason': g.get('waveoff_reason'), 'deductions': deductions,
-            'when': datetime.fromtimestamp(path.stat().st_mtime, timezone.utc),
+            'when': _recorded(data) or datetime.fromtimestamp(path.stat().st_mtime, timezone.utc),
             'mtime': path.stat().st_mtime,
         }
         p['cat'] = category(p)

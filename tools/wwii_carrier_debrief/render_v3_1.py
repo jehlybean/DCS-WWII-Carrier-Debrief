@@ -495,6 +495,36 @@ def fit_line(text, max_px, sizes=(18, 16, 14, 12), weight='Bold'):
     return sizes[-1]
 
 
+def pass_time(data, settings):
+    """'18 DEC 2026  19:48 UTC' from the pass's recorded_utc, in settings['time_zone']:
+    UTC (default), local (the server's own clock), or a zone name such as America/Los_Angeles.
+    'off' leaves it out. An unknown zone name falls back to UTC."""
+    import datetime as _dt
+    raw = str(data.get('recorded_utc') or '').strip()
+    zone = str((settings or {}).get('time_zone', 'UTC') or 'UTC').strip()
+    if not raw or zone.lower() in ('off', 'none', 'false', 'no'):
+        return None
+    try:
+        when = _dt.datetime.strptime(raw, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=_dt.timezone.utc)
+    except ValueError:
+        return None
+    label = 'UTC'
+    if zone.lower() == 'local':
+        when = when.astimezone()
+        label = when.tzname() or ''
+    elif zone.upper() not in ('UTC', 'Z', 'GMT', 'ZULU'):
+        try:
+            from zoneinfo import ZoneInfo
+            when = when.astimezone(ZoneInfo(zone))
+            label = when.tzname() or ''
+        except Exception:
+            label = 'UTC'
+    if not label or len(label) > 5:          # e.g. Windows 'Pacific Standard Time': show the offset instead
+        off = when.utcoffset().total_seconds() / 3600 if when.utcoffset() is not None else 0
+        label = 'UTC' if off == 0 else f"UTC{off:+g}"
+    return f"{when.strftime('%d %b %Y').upper()}  {when.strftime('%H:%M')} {label}"
+
+
 def load_settings(*folders):
     """Sheet settings written by the plugin (sheet_settings.json), if any."""
     for folder in folders:
@@ -606,7 +636,9 @@ def render(data, out, pilot_override=None, land_time=None, touch_time=None, name
     plane = {'F4U-1D': 'F4U-1D CORSAIR', 'F4U-1D_CW': 'CORSAIR MK.IV'}.get(plane, plane)
     ship = str(data.get('carrier_name') or 'Unknown').strip().upper()
     pass_no = data.get('pass_number')
-    txt(hdr, 276, 128, f'{plane}   •   {ship}' + (f'   •   PASS {int(pass_no)}' if pass_no else ''), 20, 'SemiBold',
+    stamp = pass_time(data, branding)
+    sub = f'{plane}   •   {ship}' + (f'   •   PASS {int(pass_no)}' if pass_no else '') + (f'   •   {stamp}' if stamp else '')
+    txt(hdr, 276, 128, sub, fit_line(sub, (1236 if grade else 1296) - 276 - 24, (20, 18, 16), 'SemiBold'), 'SemiBold',
         MUTED, va='center')
     label, color = RESULTS.get(data.get('result'), ('NO LANDING', G_BAD))
     if grade:

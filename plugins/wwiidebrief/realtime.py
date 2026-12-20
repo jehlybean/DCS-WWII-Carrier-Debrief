@@ -127,11 +127,26 @@ class RealtimeRecoveryProcessor:
         return {key: value for key, value in track.items() if not key.startswith('_')}
 
     @staticmethod
+    def _recorded_utc(track, limit=None):
+        """When the pass happened: the touchdown (or landing) in dcs.log, which logs in UTC; otherwise the
+        end of the pass. ISO 8601 with a Z, e.g. 2026-12-18T19:48:13Z."""
+        events = track.get('_events') or {}
+        when = None
+        for kind in ('RUNWAY_TOUCH', 'LAND'):
+            stamp = events.get(kind)
+            if stamp is not None and (limit is None or stamp <= limit):
+                when = stamp
+                break
+        if when is None:
+            when = limit or track.get('_end_stamp')
+        return when.strftime('%Y-%m-%dT%H:%M:%SZ') if when is not None else None
+
+    @staticmethod
     def _fingerprint(public_track):
         # Event timestamps are new v2.3 metadata, not part of the original
         # v2.2 telemetry identity. Keep historical collision suffixes STABLE.
         identity = {k: v for k, v in public_track.items()
-                    if k not in ('event_times_s', 'lso_grade', 'lso_signal')}
+                    if k not in ('event_times_s', 'lso_grade', 'lso_signal', 'recorded_utc')}
         payload = json.dumps(
             identity, sort_keys=True, ensure_ascii=False,
             separators=(',', ':'), allow_nan=False
@@ -154,7 +169,7 @@ class RealtimeRecoveryProcessor:
         # Existing v2.2 reports do not have event_times_s. Treat missing
         # optional metadata as the same telemetry; NEVER re-render / repost.
         if not all(existing.get(k) == v for k, v in public_track.items()
-                   if k not in ('event_times_s', 'lso_grade', 'lso_signal')):
+                   if k not in ('event_times_s', 'lso_grade', 'lso_signal', 'recorded_utc')):
             return False
         old_events = existing.get('event_times_s')
         new_events = public_track.get('event_times_s')
@@ -274,6 +289,9 @@ class RealtimeRecoveryProcessor:
                 times[kind] = round(when, 3)
         if times:
             record['event_times_s'] = times
+        when = self._recorded_utc(record, stamp)
+        if when:
+            record['recorded_utc'] = when
         if track.get('_signal') and track['_events'].get('LSO_SIGNAL') and track['_events']['LSO_SIGNAL'] <= stamp:
             record['_signal'] = track['_signal']
             signal = self._signal_record(record)
@@ -453,6 +471,9 @@ class RealtimeRecoveryProcessor:
                     times[name] = round(when, 3)
             if times:
                 track['event_times_s'] = times
+            when = self._recorded_utc(track)
+            if when:
+                track['recorded_utc'] = when
             signal = self._signal_record(track)
             if signal:
                 track['lso_signal'] = signal

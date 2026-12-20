@@ -5,6 +5,18 @@ The plugin's internal version number (`plugins/wwiidebrief/version.py`) stays at
 changing it breaks DCSServerBot's database migration check for this plugin. Entries below v1.0.0 are
 the development history before the first public release.
 
+## v1.2.0 — 2026-12-20 — date and time
+
+- The trap sheet shows the date and time of the pass in its header (e.g. "15 DEC 2026  17:36 UTC"), taken
+  from the touchdown line in dcs.log, which logs in UTC.
+- New setting `time_zone`: `UTC` (default), `local` (the server's own clock), a zone name such as
+  `America/Los_Angeles` (shown as PST/PDT), or `off`. An unknown name falls back to UTC.
+- The Discord post carries the same time as its timestamp, which Discord shows in each reader's own time.
+- Each pass file stores `recorded_utc`; the greenie board and personal bests use it for their dates
+  (older pass files keep using the file date).
+- `tzdata` added to `requirements.txt` so zone names work on Windows.
+- Fix: the cleanup's safety cutoff now compares in UTC, like dcs.log.
+
 ## v1.1.0 — 2026-12-17 — gear, flaps and hook
 
 - **Recorder v0.4.4** (`Debrief_Recorder_v0_4_4.lua`) also logs gear, flaps and hook positions, read from
