@@ -354,7 +354,8 @@ class WWIIDebrief(Plugin):
     ):
 
         pilot = (
-            metadata.get("pilot")
+            metadata.get("pilot_display")
+            or metadata.get("pilot")
             or metadata.get("pilot_name")
             or metadata.get("player_name")
         )
@@ -492,7 +493,7 @@ class WWIIDebrief(Plugin):
         if metadata.get("result") not in ("land_event_unverified", "deck_stopped_unverified", "deck_touch_unverified", "bolter_graded", "waveoff_graded"):
             raise ValueError("Unexpected recovery result")
 
-        pilot = metadata.get("pilot")
+        pilot = metadata.get("pilot_display") or metadata.get("pilot")
 
         if not isinstance(pilot, str) or not pilot.strip():
             raise ValueError("Pilot name missing from recovery")
@@ -667,6 +668,8 @@ class WWIIDebrief(Plugin):
                 worker = RealtimeRecoveryProcessor(log_path, directory, renderer)
                 self._wwii_realtime_worker = worker
             worker.ignore_before = self._ignore_before(cfg)
+            worker.signal_timing = "last" if str(cfg.get("signal_timing", "first") or "").strip().lower() == "last" else "first"
+            worker.gt_pilot_names = self._switch(cfg, "gt_pilot_names", True)
             self._write_display_names(cfg, directory)
             self._write_sheet_settings(cfg, directory)
             created = await asyncio.to_thread(worker.poll)

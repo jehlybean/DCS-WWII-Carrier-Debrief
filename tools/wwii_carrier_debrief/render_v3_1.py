@@ -629,7 +629,7 @@ def render(data, out, pilot_override=None, land_time=None, touch_time=None, name
         ph.add_patch(Rectangle((0, 0), 1, 1, transform=ph.transAxes, fill=False, edgecolor=EDGE, lw=1.5))
     line = header_line(branding, 'CARRIER LANDING DEBRIEF')
     txt(hdr, 276, 40, line, fit_line(line, (1236 if grade else 1296) - 276 - 24), 'Bold', GOLD, va='center')
-    pilot = pilot_override or display_name(data.get('pilot') or 'Unknown pilot', names)
+    pilot = pilot_override or display_name(data.get('pilot_display') or data.get('pilot') or 'Unknown pilot', names)
     head_text, head_size = fit_header(pilot, (1236 if grade else 1296) - 274 - 24)
     txt(hdr, 274, 88, head_text, head_size, 'ExtraBold', INK, va='center')
     plane = str(data.get('aircraft_type') or 'Unknown').upper()

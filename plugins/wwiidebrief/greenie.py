@@ -71,7 +71,7 @@ def load_passes(directory):
         result = data.get('result')
         if result not in TRAP_RESULTS and result not in ('bolter_graded', 'waveoff_graded'):
             continue
-        pilot = str(data.get('pilot') or '').strip()
+        pilot = str(data.get('pilot_display') or data.get('pilot') or '').strip()
         if not pilot:
             continue
         g = data.get('lso_grade') if isinstance(data.get('lso_grade'), dict) else {}

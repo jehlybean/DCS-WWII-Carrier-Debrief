@@ -5,6 +5,17 @@ The plugin's internal version number (`plugins/wwiidebrief/version.py`) stays at
 changing it breaks DCSServerBot's database migration check for this plugin. Entries below v1.0.0 are
 the development history before the first public release.
 
+## v1.2.1 — 2026-12-20 — LSO call timing and pilot names
+
+- The cut / wave-off mark now sits where the LSO first gave the call. GT's script repeats the same call
+  over a few seconds, and the mark used to land on the last repeat (2–3 s late on real wave-offs).
+  New setting `signal_timing`: `first` (default) or `last` (the old behavior).
+- Pilot names show as GT's script spells them, e.g. "Candyman|VMF-321|vCTF-58" rather than
+  "Candyman_VMF-321_vCTF-58" (the recorder writes `|` as `_`). Used on the trap sheet, the Discord post,
+  the greenie board and `/wwii_traps`. New setting `gt_pilot_names`: `true` (default) or `false`.
+  Pilot history is unaffected: both spellings count as the same pilot.
+- Both apply to passes flown after the update. No mission or recorder change.
+
 ## v1.2.0 — 2026-12-20 — date and time
 
 - The trap sheet shows the date and time of the pass in its header (e.g. "15 DEC 2026  17:36 UTC"), taken

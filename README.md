@@ -1,6 +1,6 @@
 # WWII Carrier Debrief for DCSServerBot
 
-**Current release: v1.2.0.** See [CHANGELOG.md](CHANGELOG.md) for what changed.
+**Current release: v1.2.1.** See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 Live carrier-landing trap sheets and a greenie board on Discord for WWII carrier operations in DCS World,
 built for F4U Corsairs on Essex-class carriers.
@@ -112,6 +112,8 @@ See [INSTALL.md](INSTALL.md).
 | `show_flaps` | true | Show flaps 30° and full, the flap band under the airspeed, and warn if under 30° in the groove |
 | `show_hook` | true | Show when the hook came down (and warn if it was still up in the groove) |
 | `signal_label` | simple | LSO cut / wave-off marker: `simple` shows just CUT or WAVE-OFF; `detailed` adds seconds before touchdown, distance astern, height and the wave-off reason |
+| `signal_timing` | first | Where the cut / wave-off mark goes when GT's script repeats the call: `first` (when the LSO first gave it) or `last` (the last repeat) |
+| `gt_pilot_names` | true | Show pilot names as GT's script spells them (e.g. `Michel \| VMF-225`); the recorder writes `\|` as `_`. `false` keeps the recorder's spelling |
 | `greenie_board` | true | Keep the greenie board message up to date |
 | `greenie_channel_id` | 0 | Channel for the board (0 = the trap-sheet channel) |
 | `greenie_columns` | 10 | Passes shown per pilot on the board |

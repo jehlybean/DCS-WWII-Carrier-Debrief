@@ -39,6 +39,10 @@ POINTS_RE = re.compile(r'\|\s*-\s*([\d.]+)\s*pts|\(-\s*([\d.]+)(?:\s*pts)?\)')
 WIRE_RE = re.compile(r'Caught wire (\d+)')
 # The LSO's cut / wave-off call, logged the moment the script gives the signal.
 DECISION_RE = re.compile(r"LSO's landing decision for (.+?): (cut|waveoff)\. Reason for waveoff \(if applicable\): (.*)$")
+# Repeated LSO calls closer together than this are one call (GT logs the decision every few frames).
+SIGNAL_RUN_GAP_S = 10.0
+# Stored with a pass but not part of its telemetry identity (see _fingerprint and _same_record).
+META_KEYS = ('event_times_s', 'lso_grade', 'lso_signal', 'recorded_utc', 'pilot_display')
 CUT_WINDOW_RE = re.compile(r'^(.+?) within distance for cut signal \((-?[\d.]+) ft\).*?\((-?[\d.]+) ft above deck\)')
 
 
@@ -110,6 +114,10 @@ class RealtimeRecoveryProcessor:
         # Passes that ended before this (DCS log clock) are never rendered: their files may have
         # been removed by the retention cleanup, and must not be re-rendered and reposted.
         self.ignore_before = None
+        # signal_timing (config): 'first' marks the LSO's cut/wave-off at the first line of the final call,
+        # 'last' at the last line. gt_pilot_names (config): show the pilot's name as GT's script spells it.
+        self.signal_timing = 'first'
+        self.gt_pilot_names = True
         self.offset = 0
         self.log_identity = None
         self.signature = None
@@ -146,7 +154,7 @@ class RealtimeRecoveryProcessor:
         # Event timestamps are new v2.3 metadata, not part of the original
         # v2.2 telemetry identity. Keep historical collision suffixes STABLE.
         identity = {k: v for k, v in public_track.items()
-                    if k not in ('event_times_s', 'lso_grade', 'lso_signal', 'recorded_utc')}
+                    if k not in META_KEYS}
         payload = json.dumps(
             identity, sort_keys=True, ensure_ascii=False,
             separators=(',', ':'), allow_nan=False
@@ -169,7 +177,7 @@ class RealtimeRecoveryProcessor:
         # Existing v2.2 reports do not have event_times_s. Treat missing
         # optional metadata as the same telemetry; NEVER re-render / repost.
         if not all(existing.get(k) == v for k, v in public_track.items()
-                   if k not in ('event_times_s', 'lso_grade', 'lso_signal', 'recorded_utc')):
+                   if k not in META_KEYS):
             return False
         old_events = existing.get('event_times_s')
         new_events = public_track.get('event_times_s')
@@ -216,6 +224,8 @@ class RealtimeRecoveryProcessor:
 
     def _track_for(self, name):
         matches = [tr for tr in self.active.values() if self._norm(tr.get('pilot')) == self._norm(name)]
+        if matches and str(name).strip():
+            matches[-1]['_gt_name'] = str(name).strip()
         return matches[-1] if matches else None
 
     def _signal_line(self, message, stamp):
@@ -233,6 +243,12 @@ class RealtimeRecoveryProcessor:
         if track is None or stamp is None:
             return True
         reason = hit.group(3).strip()
+        previous, seen = track.get('_signal'), track.get('_signal_seen')
+        track['_signal_seen'] = stamp
+        if (self.signal_timing != 'last' and previous and previous.get('signal') == hit.group(2)
+                and seen is not None and (stamp - seen).total_seconds() <= SIGNAL_RUN_GAP_S):
+            # The same call repeated: keep the moment (and reason) it was first given.
+            return True
         signal = {'signal': hit.group(2), 'reason': None if reason.lower() == 'none' else reason[:120]}
         window = track.pop('_cut_window', None)
         if window:
@@ -281,6 +297,7 @@ class RealtimeRecoveryProcessor:
             '_events': events,
             '_sample_log_clock': [(t, st) for t, st in track['_sample_log_clock'] if t_from < t <= t_cut],
             '_end_stamp': stamp,
+            '_gt_name': str(name).strip(),
         }
         times = {}
         for kind in ('RUNWAY_TOUCH',):
@@ -299,6 +316,7 @@ class RealtimeRecoveryProcessor:
                 record['lso_signal'] = signal
         # The next pass starts clean.
         track.pop('_signal', None)
+        track.pop('_signal_seen', None)
         track.pop('_cut_window', None)
         track['_events'].pop('LSO_SIGNAL', None)
         raw_id = f'{track_id}_p{number}'
@@ -321,9 +339,11 @@ class RealtimeRecoveryProcessor:
                 continue
             delta = (stamp - end).total_seconds()
             if -GTFF_BEFORE_S <= delta <= GTFF_AFTER_S and (best is None or stamp > best[0]):
-                best = (stamp, parsed)
+                best = (stamp, parsed, str(name).strip())
         if best:
             track['lso_grade'] = best[1]
+            if best[2]:
+                track['_gt_name'] = best[2]
 
     def _ready(self, track, flush=False):
         if flush or not self.gtff_seen or track.get('lso_grade') is not None:
@@ -553,6 +573,10 @@ class RealtimeRecoveryProcessor:
 
     def _render_one(self, raw_id, track, digest):
         self.reports_dir.mkdir(parents=True, exist_ok=True)
+        gt_name = track.get('_gt_name')
+        if (self.gt_pilot_names and gt_name and gt_name != track.get('pilot')
+                and self._norm(gt_name) == self._norm(track.get('pilot'))):
+            track['pilot_display'] = gt_name
         public_track = self._public(track)
         track_id = self._choose_output_id(raw_id, public_track, digest)
         if track_id is None:
