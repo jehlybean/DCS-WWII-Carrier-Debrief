@@ -333,7 +333,7 @@ def render_board(passes, out_png, assets_dir=None, columns=10, max_pilots=25, ti
         b = r['boarding']
         t(x_board, cy, '—' if b is None else f'{b * 100:.0f}%', 26, 'ExtraBold', INK)
         t(x_pass, cy, f"{len(r['passes'])}", 24, 'Bold', INK)
-        t(x_pass + 44, cy, f"{r['traps']} traps", 15, 'Medium', MUTED)
+        t(x_pass + 44, cy, f"{r['traps']} trap{'' if r['traps'] == 1 else 's'}", 15, 'Medium', MUTED)
 
     ly = top + max(1, len(rows)) * row_h + 26
     ax.add_patch(FancyBboxPatch((18, ly), W - 36, legend_h - 20, boxstyle='round,pad=0,rounding_size=8',

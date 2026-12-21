@@ -5,6 +5,10 @@ The plugin's internal version number (`plugins/wwiidebrief/version.py`) stays at
 changing it breaks DCSServerBot's database migration check for this plugin. Entries below v1.0.0 are
 the development history before the first public release.
 
+## v1.2.2 — 2026-12-20 — greenie board wording
+
+- The greenie board says "1 trap" instead of "1 traps".
+
 ## v1.2.1 — 2026-12-20 — LSO call timing and pilot names
 
 - The cut / wave-off mark now sits where the LSO first gave the call. GT's script repeats the same call

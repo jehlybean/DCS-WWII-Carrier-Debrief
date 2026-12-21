@@ -1,6 +1,6 @@
 # WWII Carrier Debrief for DCSServerBot
 
-**Current release: v1.2.1.** See [CHANGELOG.md](CHANGELOG.md) for what changed.
+**Current release: v1.2.2.** See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 Live carrier-landing trap sheets and a greenie board on Discord for WWII carrier operations in DCS World,
 built for F4U Corsairs on Essex-class carriers.
