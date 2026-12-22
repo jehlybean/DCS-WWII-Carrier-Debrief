@@ -120,8 +120,9 @@ def personal_best(ps, best_days=0, now=None):
     return best, bool(best is ps[-1] and len(traps) > 1)
 
 
-def pilot_stats(passes, best_days=0):
-    """Per pilot (keyed by normalized name): display name, passes, averages, boarding rate, personal best."""
+def pilot_stats(passes, best_days=0, avg_min_landings=0):
+    """Per pilot (keyed by normalized name): display name, passes, averages, boarding rate, personal best.
+    avg_min_landings: the average grade is given once a pilot has that many traps (0 = from the first)."""
     by = defaultdict(list)
     for p in passes:
         by[norm(p['pilot'])].append(p)
@@ -142,7 +143,9 @@ def pilot_stats(passes, best_days=0):
             'best': best, 'best_is_new': best_new,
             'pilot': ps[-1]['pilot'], 'passes': ps, 'traps': traps, 'attempts': attempts,
             'boarding': (traps / attempts) if attempts else None,
-            'avg': (sum(float(p['score']) for p in graded) / len(graded)) if graded else None,
+            'avg': (sum(float(p['score']) for p in graded) / len(graded))
+                   if graded and traps >= (avg_min_landings or 0) else None,
+            'avg_waiting': (avg_min_landings or 0) if graded and traps < (avg_min_landings or 0) else 0,
             'graded': len(graded), 'common': common, 'last': ps[-1]['when'],
         }
     return stats
@@ -202,7 +205,8 @@ def fit_name(name, fontprop, max_px, sizes=(22, 20, 18, 16)):
 
 
 def render_board(passes, out_png, assets_dir=None, columns=10, max_pilots=25, title='GREENIE BOARD',
-                 aliases=None, best_days=0, branding=None):
+                 aliases=None, best_days=0, branding=None, min_landings=0, avg_min_landings=0):
+    """min_landings: a pilot appears once they have that many traps (0 = from their first pass)."""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -226,7 +230,13 @@ def render_board(passes, out_png, assets_dir=None, columns=10, max_pilots=25, ti
         rgb = [int(accent[i:i + 2], 16) for i in (0, 2, 4)]
         GOLD = '#' + accent.lower()
         EDGE = '#' + ''.join(f'{round(c * 0.82 + g * 0.18):02x}' for c, g in zip(rgb, (6, 20, 31)))
-    rows = board_rows(pilot_stats(passes, best_days), columns, max_pilots)
+    stats = pilot_stats(passes, best_days, avg_min_landings)
+    min_landings = max(0, int(min_landings or 0))
+    waiting = 0
+    if min_landings:
+        waiting = sum(1 for s in stats.values() if s['traps'] < min_landings)
+        stats = {k: s for k, s in stats.items() if s['traps'] >= min_landings}
+    rows = board_rows(stats, columns, max_pilots)
     W = 1600
     row_h, top, legend_h = 64, 196, 96
     H = top + max(1, len(rows)) * row_h + legend_h + 40
@@ -281,7 +291,8 @@ def render_board(passes, out_png, assets_dir=None, columns=10, max_pilots=25, ti
     t(x_board, 176, 'BOARDING', 15, 'Bold', MUTED)
     t(x_pass, 176, 'PASSES', 15, 'Bold', MUTED)
     if not rows:
-        t(W / 2, top + row_h / 2, 'No passes recorded yet.', 20, 'SemiBold', MUTED, ha='center')
+        t(W / 2, top + row_h / 2, f'No pilot has {min_landings} landings yet.' if passes and min_landings
+          else 'No passes recorded yet.', 20, 'SemiBold', MUTED, ha='center')
     for i, r in enumerate(rows):
         y = top + i * row_h
         if i % 2 == 0:
@@ -312,9 +323,14 @@ def render_board(passes, out_png, assets_dir=None, columns=10, max_pilots=25, ti
         avg = r['avg']
         col = (CATS['ok'][1] if avg >= 90 else CATS['fair'][1] if avg >= 80 else CATS['nograde'][1]
                if avg >= 70 else CATS['cut'][1]) if avg is not None else MUTED
-        t(x_avg, cy, letter(avg), 28, 'ExtraBold', col)
-        if avg is not None:
-            t(x_avg + 62, cy, f'{avg:.1f}', 18, 'SemiBold', MUTED)
+        if r.get('avg_waiting'):
+            # not enough landings for an average yet: show progress instead
+            t(x_avg, cy - 9, '—', 24, 'ExtraBold', MUTED)
+            t(x_avg, cy + 14, f"after {r['avg_waiting']} traps ({r['traps']} so far)", 12.5, 'SemiBold', MUTED)
+        else:
+            t(x_avg, cy, letter(avg), 28, 'ExtraBold', col)
+            if avg is not None:
+                t(x_avg + 62, cy, f'{avg:.1f}', 18, 'SemiBold', MUTED)
         best = r.get('best')
         if best is not None:
             sc = float(best['score'])
@@ -346,7 +362,9 @@ def render_board(passes, out_png, assets_dir=None, columns=10, max_pilots=25, ti
         t(x + 40, ly + 33, words, 16, 'SemiBold')
         x += 40 + len(words) * 9 + 60
     t(40, ly + 62, 'Grades from GTFreeFlyer\'s WWII Carrier Recovery script (A = OK, B = fair, C = no grade, '
-      'D/F = cut). Boarding rate = traps ÷ (traps + bolters + wave-offs).', 13.5, 'Medium', MUTED)
+      'D/F = cut). Boarding rate = traps ÷ (traps + bolters + wave-offs).'
+      + (f'  Pilots join the board after {min_landings} landing{"s" if min_landings != 1 else ""}'
+         + (f' ({waiting} not there yet).' if waiting else '.') if min_landings else ''), 13.5, 'Medium', MUTED)
     out_png = Path(out_png)
     out_png.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_png, facecolor=BG, dpi=100)
@@ -360,7 +378,10 @@ def pilot_summary(stats_entry, recent=5, best_days=0):
     squares = ''.join(CATS[p['cat']][2] for p in s['passes'][-10:])
     lines = [squares]
     avg = s['avg']
-    lines.append(f"**Average:** {letter(avg)} ({avg:.1f})" if avg is not None else '**Average:** no graded passes yet')
+    if s.get('avg_waiting'):
+        lines.append(f"**Average:** after {s['avg_waiting']} landings ({s['traps']} so far)")
+    else:
+        lines.append(f"**Average:** {letter(avg)} ({avg:.1f})" if avg is not None else '**Average:** no graded passes yet')
     b = s['boarding']
     lines.append(f"**Boarding rate:** {b * 100:.0f}% ({s['traps']} of {s['attempts']})" if b is not None
                  else '**Boarding rate:** —')

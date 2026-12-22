@@ -1,6 +1,6 @@
 # WWII Carrier Debrief for DCSServerBot
 
-**Current release: v1.2.2.** See [CHANGELOG.md](CHANGELOG.md) for what changed.
+**Current release: v1.3.0.** See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 Live carrier-landing trap sheets and a greenie board on Discord for WWII carrier operations in DCS World,
 built for F4U Corsairs on Essex-class carriers.
@@ -117,6 +117,8 @@ See [INSTALL.md](INSTALL.md).
 | `greenie_board` | true | Keep the greenie board message up to date |
 | `greenie_channel_id` | 0 | Channel for the board (0 = the trap-sheet channel) |
 | `greenie_columns` | 10 | Passes shown per pilot on the board |
+| `greenie_min_landings` | 0 | A pilot appears on the greenie board once they have this many landings (traps). 0 = from their first pass; 5 = after their fifth landing |
+| `greenie_avg_min_landings` | 0 | The average grade (on the board and in `/wwii_traps`) is given once a pilot has this many landings; until then the board shows progress, e.g. "after 5 traps (3 so far)". 0 = from the first landing |
 | `personal_best_days` | 0 | Personal best on the board and in `/wwii_traps`: 0 = best ever, 30 = best in the last 30 days |
 | `display_names` | {} | Short names for the sheet and board, e.g. `{"Pappy_VMF-214_Blacksheep": "Pappy"}` |
 | `cleanup_png_days` | 0 | Delete trap-sheet images older than this (0 = never, minimum 14) |

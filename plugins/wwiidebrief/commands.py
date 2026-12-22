@@ -150,6 +150,17 @@ class WWIIDebrief(Plugin):
         return int(accent, 16) if re.fullmatch(r"[0-9a-fA-F]{6}", accent) else 0xD8B97A
 
     @staticmethod
+    def _min_landings(cfg, key="greenie_min_landings"):
+        try:
+            return max(0, int(cfg.get(key, 0) or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    @classmethod
+    def _avg_min_landings(cls, cfg):
+        return cls._min_landings(cfg, "greenie_avg_min_landings")
+
+    @staticmethod
     def _best_days(cfg):
         try:
             return max(0, int(cfg.get("personal_best_days", 0) or 0))
@@ -726,7 +737,7 @@ class WWIIDebrief(Plugin):
             board = state.get("greenie") if isinstance(state.get("greenie"), dict) else {}
             # Redraw when passes or board settings change; with a day window, also once a day.
             look = json.dumps([self._branding(cfg), self._best_days(cfg), int(cfg.get("greenie_columns", 10) or 10),
-                               self._display_names(cfg),
+                               self._display_names(cfg), self._min_landings(cfg), self._avg_min_landings(cfg),
                                datetime.now().strftime("%Y-%m-%d") if self._best_days(cfg) else ""], sort_keys=True)
             fp = greenie.fingerprint(passes) + ":" + hashlib.sha1(look.encode()).hexdigest()[:12]
             if not force and board.get("fingerprint") == fp and (
@@ -737,7 +748,8 @@ class WWIIDebrief(Plugin):
             assets = directory.parent / "wwii_trapsheet_v2"
             aliases = self._display_names(cfg)
             await asyncio.to_thread(greenie.render_board, passes, image, assets, columns, 25,
-                                    "GREENIE BOARD", aliases, self._best_days(cfg), self._branding(cfg))
+                                    "GREENIE BOARD", aliases, self._best_days(cfg), self._branding(cfg),
+                                    self._min_landings(cfg), self._avg_min_landings(cfg))
             board["fingerprint"] = fp
             if self._board_posting(cfg) and passes:
                 channel_id = int(cfg.get("greenie_channel_id", 0) or cfg.get("channel_id", 0) or 0)
@@ -1094,7 +1106,7 @@ class WWIIDebrief(Plugin):
         try:
             passes = await asyncio.to_thread(greenie.load_passes, directory)
             cfg, _, _ = self._paths()
-            stats = greenie.pilot_stats(passes, self._best_days(cfg))
+            stats = greenie.pilot_stats(passes, self._best_days(cfg), self._avg_min_landings(cfg))
             entry = stats.get(greenie.norm(pilot))
             if entry is None:
                 await interaction.response.send_message(

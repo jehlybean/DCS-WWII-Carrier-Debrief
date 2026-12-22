@@ -5,6 +5,16 @@ The plugin's internal version number (`plugins/wwiidebrief/version.py`) stays at
 changing it breaks DCSServerBot's database migration check for this plugin. Entries below v1.0.0 are
 the development history before the first public release.
 
+## v1.3.0 — 2026-12-22 — greenie board landing minimums
+
+- New setting `greenie_min_landings`: a pilot appears on the greenie board once they have that many
+  landings (traps). 0 (default) shows everyone from their first pass, as before; 5 waits for the fifth.
+  Wave-offs and bolters don't count as landings. Pilots still waiting are counted in the board's footer,
+  and their passes are still kept and still count in the "passes recorded" total and in `/wwii_traps`.
+- New setting `greenie_avg_min_landings`: a pilot's average grade is given once they have that many
+  landings (traps); until then the board shows "after 5 traps (3 so far)" and ranks them below pilots
+  with an average. 0 (default) averages from the first landing, as before. Also used by `/wwii_traps`.
+
 ## v1.2.2 — 2026-12-20 — greenie board wording
 
 - The greenie board says "1 trap" instead of "1 traps".

@@ -38,6 +38,8 @@ DEFAULT:
   greenie_channel_id: 0          # 0 = same channel as the trap sheets
   greenie_columns: 10            # passes shown per pilot
   personal_best_days: 0          # 0 = best ever; 30 = best in the last 30 days
+  greenie_min_landings: 0        # a pilot joins the board after this many landings (traps); 0 = from their first pass
+  greenie_avg_min_landings: 0    # the average grade is shown once a pilot has this many landings; 0 = from the first
 
   # --- housekeeping -------------------------------------------------------------------------------------
   cleanup_png_days: 0            # delete trap-sheet PNGs older than this (0 = keep forever; minimum 14)
