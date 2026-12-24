@@ -31,7 +31,7 @@ MARKER = 'WWII_DEBRIEF|'
 # while after a landing for that summary and stores it with the recovery.
 GTFF_LOADED = "GTFreeFlyer's WWII Recovery script v"
 GTFF_SUMMARY = 'SCORE SUMMARY FOR '
-GTFF_WAIT_S = 120.0          # log seconds to wait after END for the grade
+GTFF_WAIT_S = 60.0           # default log seconds to wait after END for the grade (config: gt_grade_wait_s)
 GTFF_BEFORE_S = 60.0         # a summary may also arrive just before END
 GTFF_AFTER_S = 240.0
 GRADE_RE = re.compile(r'FINAL GRADE:\s*([A-F][+-]?)\s*\|\s*(-?[\d.]+)\s*pts')
@@ -118,6 +118,14 @@ class RealtimeRecoveryProcessor:
         # 'last' at the last line. gt_pilot_names (config): show the pilot's name as GT's script spells it.
         self.signal_timing = 'first'
         self.gt_pilot_names = True
+        # gt_grade_wait_s (config): the longest a pass waits for GT's grade before it is posted ungraded.
+        self.grade_wait_s = GTFF_WAIT_S
+        # Passes posted without a grade, kept a few minutes so a late grade can still be added
+        # (track id -> {'track', 'end', 'pilot'}). Ids re-rendered with a late grade are left in
+        # 'regraded' for the bot to update the Discord post.
+        self.ungraded = {}
+        self.regraded = []
+        self.used_grades = set()
         self.offset = 0
         self.log_identity = None
         self.signature = None
@@ -335,15 +343,53 @@ class RealtimeRecoveryProcessor:
         for stamp, name, parsed in self.grades:
             if stamp is None or self._norm(name) != self._norm(track.get('pilot')):
                 continue
-            if parsed.get('kind') in PASS_RESULTS:
+            if parsed.get('kind') in PASS_RESULTS or (stamp, self._norm(name)) in self.used_grades:
                 continue
             delta = (stamp - end).total_seconds()
-            if -GTFF_BEFORE_S <= delta <= GTFF_AFTER_S and (best is None or stamp > best[0]):
-                best = (stamp, parsed, str(name).strip())
+            # the grade closest in time to this landing (never the pilot's next one)
+            if -GTFF_BEFORE_S <= delta <= GTFF_AFTER_S and (best is None or abs(delta) < best[0]):
+                best = (abs(delta), stamp, parsed, str(name).strip())
         if best:
-            track['lso_grade'] = best[1]
-            if best[2]:
-                track['_gt_name'] = best[2]
+            self.used_grades.add((best[1], self._norm(best[3])))
+            track['lso_grade'] = best[2]
+            if best[3]:
+                track['_gt_name'] = best[3]
+
+    def _late_grades(self):
+        """Give a grade that arrived after its pass was posted to that pass, and re-render it."""
+        if not self.ungraded:
+            return
+        for stamp, name, parsed in self.grades:
+            key = (stamp, self._norm(name))
+            if stamp is None or key in self.used_grades or parsed.get('kind') in PASS_RESULTS:
+                continue
+            # A pass of the same pilot that has landed but not finished recording: the grade may be for it.
+            if any(self._norm(tr.get('pilot')) == key[1] and tr.get('_end_stamp') is None
+                   and ((tr.get('_events') or {}).get('LAND') or (tr.get('_events') or {}).get('RUNWAY_TOUCH'))
+                   for tr in self.active.values()):
+                continue
+            best = None
+            for tid, entry in self.ungraded.items():
+                if entry['pilot'] != key[1]:
+                    continue
+                delta = (stamp - entry['end']).total_seconds()
+                if -GTFF_BEFORE_S <= delta <= GTFF_AFTER_S and (best is None or abs(delta) < best[0]):
+                    best = (abs(delta), tid)
+            for track in self.pending.values():     # a pass not yet posted is closer: it takes the grade
+                if (self._norm(track.get('pilot')) == key[1] and track.get('_end_stamp') is not None and best
+                        and abs((stamp - track['_end_stamp']).total_seconds()) < best[0]):
+                    best = None
+                    break
+            if not best:
+                continue
+            entry = self.ungraded.pop(best[1])
+            track = entry['track']
+            self.used_grades.add(key)
+            track['lso_grade'] = parsed
+            if str(name).strip():
+                track['_gt_name'] = str(name).strip()
+            if self._render_one(None, track, None, replace_id=best[1]):
+                self.regraded.append(best[1])
 
     def _ready(self, track, flush=False):
         if flush or not self.gtff_seen or track.get('lso_grade') is not None:
@@ -351,7 +397,7 @@ class RealtimeRecoveryProcessor:
         end = track.get('_end_stamp')
         if end is None or self.last_stamp is None:
             return True
-        return (self.last_stamp - end).total_seconds() >= GTFF_WAIT_S
+        return (self.last_stamp - end).total_seconds() >= float(self.grade_wait_s)
 
     def _line(self, line):
         if self._gtff_line(line):
@@ -557,10 +603,11 @@ class RealtimeRecoveryProcessor:
         return alternate
 
     @staticmethod
-    def _write_json(path, public_track):
+    def _write_json(path, public_track, replace=False):
         # Never overwrite different prior recoveries, including unfinished
         # records. A collision must instead receive its own distinct ID.
-        if path.exists():
+        # replace: the same recovery again with a late grade (same telemetry, new metadata).
+        if path.exists() and not (replace and RealtimeRecoveryProcessor._same_record(path, public_track)):
             if RealtimeRecoveryProcessor._same_record(path, public_track):
                 return
             raise ValueError(f'Refusing to overwrite different recovery: {path.name}')
@@ -571,22 +618,23 @@ class RealtimeRecoveryProcessor:
         finally:
             tmp_json.unlink(missing_ok=True)
 
-    def _render_one(self, raw_id, track, digest):
+    def _render_one(self, raw_id, track, digest, replace_id=None):
+        """Write the JSON and PNG for a pass. replace_id re-renders an already published pass in place."""
         self.reports_dir.mkdir(parents=True, exist_ok=True)
         gt_name = track.get('_gt_name')
         if (self.gt_pilot_names and gt_name and gt_name != track.get('pilot')
                 and self._norm(gt_name) == self._norm(track.get('pilot'))):
             track['pilot_display'] = gt_name
         public_track = self._public(track)
-        track_id = self._choose_output_id(raw_id, public_track, digest)
+        track_id = replace_id or self._choose_output_id(raw_id, public_track, digest)
         if track_id is None:
             return None
         stem = f'wwii_recovery_{track_id}'
         json_path = self.reports_dir / f'{stem}.json'
         png_path = self.reports_dir / f'{stem}_auto.png'
 
-        # Do not rewrite, resend, or touch a completed report.
-        if png_path.exists():
+        # Do not rewrite, resend, or touch a completed report (unless re-rendering it with a late grade).
+        if png_path.exists() and not replace_id:
             if self._same_record(json_path, public_track) and png_path.stat().st_size > 0:
                 return None
             raise ValueError(f'Existing PNG is not the same recording: {png_path.name}')
@@ -594,7 +642,7 @@ class RealtimeRecoveryProcessor:
         if not self.renderer.is_file():
             raise FileNotFoundError(f'WWII renderer missing: {self.renderer}')
 
-        self._write_json(json_path, public_track)
+        self._write_json(json_path, public_track, replace=bool(replace_id))
         tmp_png = self.reports_dir / f'.{stem}.{uuid.uuid4().hex}.tmp.png'
         args = [sys.executable, str(self.renderer), str(json_path), str(tmp_png)]
         land = self._event_second(track, 'LAND')
@@ -612,7 +660,7 @@ class RealtimeRecoveryProcessor:
                 )
             if not tmp_png.is_file() or tmp_png.stat().st_size < 1000:
                 raise RuntimeError(f'No valid PNG produced: {tmp_png}')
-            if png_path.exists():
+            if png_path.exists() and not replace_id:
                 # Another producer won the race. Never replace its report.
                 if self._same_record(json_path, public_track) and png_path.stat().st_size > 0:
                     return None
@@ -640,6 +688,8 @@ class RealtimeRecoveryProcessor:
                 self.active.clear()
                 self.pending.clear()
                 self.grades.clear()
+                self.ungraded.clear()
+                self.used_grades.clear()
                 self._gtff_block = None
                 self.gtff_seen = False
             self.log_identity = identity
@@ -652,6 +702,11 @@ class RealtimeRecoveryProcessor:
                 for line in chunk[:boundary + 1].decode('utf-8-sig', errors='replace').splitlines():
                     self._line(line)
         finished = []
+        if self.last_stamp is not None:      # stop waiting for late grades after GT's window
+            for tid in [k for k, e in self.ungraded.items()
+                        if (self.last_stamp - e['end']).total_seconds() > GTFF_AFTER_S + 60]:
+                self.ungraded.pop(tid, None)
+        self._late_grades()
         for (raw_id, digest), track in list(self.pending.items()):
             end = track.get('_end_stamp')
             if self.ignore_before is not None and end is not None and end < self.ignore_before:
@@ -664,6 +719,10 @@ class RealtimeRecoveryProcessor:
                 published_id = self._render_one(raw_id, track, digest)
                 if published_id:
                     finished.append(published_id)
+                    if (self.gtff_seen and track.get('lso_grade') is None and track.get('_end_stamp') is not None
+                            and not flush):
+                        self.ungraded[published_id] = {'track': track, 'end': track['_end_stamp'],
+                                                       'pilot': self._norm(track.get('pilot'))}
                 self.pending.pop((raw_id, digest), None)
             except Exception:
                 # Preserve pending data so next poll can retry.

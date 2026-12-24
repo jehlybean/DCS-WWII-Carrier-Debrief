@@ -5,6 +5,27 @@ The plugin's internal version number (`plugins/wwiidebrief/version.py`) stays at
 changing it breaks DCSServerBot's database migration check for this plugin. Entries below v1.0.0 are
 the development history before the first public release.
 
+## v1.4.0 — 2026-12-23 — one row per pilot, late grades, recent average
+
+- **One pilot, one row.** Passes are matched to the pilot who flew them, not just the name: each new pass
+  records the pilot's DCS UCID (and Discord account, if they used `/link`) from DCSServerBot, and older
+  passes are matched through the bot's player name history. A pilot who flew under several names now
+  shows as one row on the greenie board and in `/wwii_traps` (findable by any of their names), under the
+  name they flew most recently. A name used by more than one player is left as a name. New setting
+  `greenie_identity`: `discord` (default), `ucid` or `name` (as before).
+- **Late grades.** If GT's grade arrives after a pass was posted ungraded (the pilot sat on the wire before
+  taxiing forward), the pass now gets that grade: the trap sheet is redrawn, its Discord post is updated in
+  place, and the board redraws.
+- **Fix:** a grade always goes to the pass closest in time. Before, if the bot caught up on several passes
+  at once (after a restart), a pass could get the pilot's next grade.
+- New setting `gt_grade_wait_s` (default 60, was a fixed 120): the longest a pass waits for GT's grade
+  before posting. Graded passes still post as soon as the grade arrives.
+- Passes are ordered by when they were flown, not by file date.
+- The greenie board's average grade now covers each pilot's last 10 passes, the same passes shown as
+  squares, instead of every pass on file. New setting `greenie_avg_passes`: 10 (default), any number,
+  or 0 for every pass on file (as before). The column header reads "AVG • LAST 10", and `/wwii_traps`
+  says "Average (last 10 passes)". Boarding rate and pass counts still cover every pass on file.
+
 ## v1.3.0 — 2026-12-22 — greenie board landing minimums
 
 - New setting `greenie_min_landings`: a pilot appears on the greenie board once they have that many

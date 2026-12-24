@@ -29,16 +29,16 @@ async def _pilot_autocomplete(interaction: discord.Interaction, current: str):
         return []
     try:
         _, directory, _ = cog._paths()
-        passes = await asyncio.to_thread(greenie.load_passes, directory)
+        passes = await cog._passes(directory)
     except Exception:
         return []
     names, seen = [], set()
     for p in reversed(passes):
-        key = greenie.norm(p['pilot'])
+        key = p.get('ident') or greenie.norm(p['pilot'])
         if key in seen:
             continue
         seen.add(key)
-        if greenie.norm(current) in key:
+        if greenie.norm(current) in greenie.norm(p['pilot']):
             names.append(p['pilot'])
     return [app_commands.Choice(name=n[:100], value=n[:100]) for n in names[:25]]
 
@@ -159,6 +159,104 @@ class WWIIDebrief(Plugin):
     @classmethod
     def _avg_min_landings(cls, cfg):
         return cls._min_landings(cfg, "greenie_avg_min_landings")
+
+    @staticmethod
+    def _avg_passes(cfg):
+        try:
+            return max(0, int(cfg.get("greenie_avg_passes", 10)))
+        except (TypeError, ValueError):
+            return 10
+
+    # ---------------------------------------------------------------- pilot identity (UCID / /link)
+    @staticmethod
+    def _identity_mode(cfg):
+        mode = str(cfg.get("greenie_identity", "discord") or "discord").strip().lower()
+        return mode if mode in ("discord", "ucid", "name") else "discord"
+
+    @staticmethod
+    def _identities_path(directory):
+        return Path(directory) / "pilot_identities.json"
+
+    def _read_identities(self, directory):
+        try:
+            data = json.loads(self._identities_path(directory).read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _record_identities(self, directory, track_ids):
+        """Note who flew each new pass (UCID, and Discord account if linked) while they are still on the server."""
+        known = self._read_identities(directory)
+        changed = False
+        for track_id in track_ids:
+            if track_id in known:
+                continue
+            try:
+                data = json.loads((Path(directory) / f"wwii_recovery_{track_id}.json").read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                continue
+            wanted = {greenie.norm(data.get("pilot_display") or ""), greenie.norm(data.get("pilot") or "")} - {""}
+            for server in list(getattr(self.bot, "servers", {}).values()):
+                try:
+                    players = list(server.players.values())
+                except Exception:
+                    continue
+                match = next((pl for pl in players if greenie.norm(getattr(pl, "name", "")) in wanted
+                              and getattr(pl, "ucid", None)), None)
+                if match:
+                    member = getattr(match, "member", None)
+                    known[track_id] = {"ucid": match.ucid, "discord_id": getattr(member, "id", None),
+                                       "name": match.name}
+                    changed = True
+                    break
+        if changed:
+            path = self._identities_path(directory)
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(known, indent=1), encoding="utf-8")
+            os.replace(tmp, path)
+
+    async def _identity_maps(self):
+        """From the bot's database: every name each UCID has used, and the Discord account /link attached."""
+        now = datetime.now()
+        cached = getattr(self, "_wwii_id_cache", None)
+        if cached and now - cached[0] < timedelta(minutes=5):
+            return cached[1], cached[2]
+        names, linked = {}, {}
+        try:
+            async with self.apool.connection() as conn:
+                cursor = await conn.execute(
+                    "SELECT ucid, name FROM players WHERE name IS NOT NULL "
+                    "UNION SELECT ucid, name FROM players_hist WHERE name IS NOT NULL")
+                for ucid, name in await cursor.fetchall():
+                    names.setdefault(greenie.norm(name), set()).add(ucid)
+                cursor = await conn.execute("SELECT ucid, discord_id FROM players WHERE discord_id IS NOT NULL "
+                                            "AND discord_id <> -1")
+                for ucid, discord_id in await cursor.fetchall():
+                    linked[ucid] = discord_id
+        except Exception:
+            self.log.warning("WWII greenie: couldn't read player names from the database; matching by name",
+                             exc_info=True)
+        names.pop("", None)
+        self._wwii_id_cache = (now, names, linked)
+        return names, linked
+
+    async def _passes(self, directory, cfg=None):
+        """All passes, each tagged with who flew it (see greenie.assign_identities)."""
+        if cfg is None:
+            cfg, _, _ = self._paths()
+        passes = await asyncio.to_thread(greenie.load_passes, directory)
+        mode = self._identity_mode(cfg)
+        if mode == "name":
+            return greenie.assign_identities(passes, mode="name")
+        names, linked = await self._identity_maps()
+        return greenie.assign_identities(passes, self._read_identities(directory), names, linked, mode)
+
+    @staticmethod
+    def _grade_wait(cfg):
+        try:
+            return max(0.0, float(cfg.get("gt_grade_wait_s", 60)))
+        except (TypeError, ValueError):
+            return 60.0
 
     @staticmethod
     def _best_days(cfg):
@@ -363,6 +461,40 @@ class WWIIDebrief(Plugin):
         track_id,
         log_path
     ):
+        embed = await self._embed(image_path, metadata, track_id, log_path)
+        with image_path.open("rb") as image:
+            message = await channel.send(
+                embed=embed,
+                file=discord.File(fp=image, filename=image_path.name),
+                allowed_mentions=discord.AllowedMentions.none()
+            )
+        return message.id
+
+    async def _update_post(self, track_id):
+        """A late grade: replace the posted trap sheet (same Discord message) with the graded one."""
+        cfg, directory, state_file = self._paths()
+        async with self._wwii_scan_lock:
+            state = self._read_state(state_file) or {"reports": {}}
+            entry = state.get("reports", {}).get(track_id) or {}
+            if entry.get("status") != "sent" or not entry.get("message_id"):
+                return      # not posted yet: the normal scan posts the graded sheet
+            image_path = directory / f"wwii_recovery_{track_id}_auto.png"
+            metadata = json.loads((directory / f"wwii_recovery_{track_id}.json").read_text(encoding="utf-8-sig"))
+            channel_id = int(entry.get("channel_id") or cfg.get("channel_id", 0) or 0)
+            channel = self.bot.get_channel(channel_id) or await self.bot.fetch_channel(channel_id)
+            try:
+                message = await channel.fetch_message(int(entry["message_id"]))
+            except (discord.NotFound, discord.Forbidden, ValueError):
+                self.log.warning("WWII: post for %s is gone; not updating", track_id)
+                return
+            embed = await self._embed(image_path, metadata, track_id, Path(str(cfg.get("dcs_log_path", ""))))
+            with image_path.open("rb") as image:
+                await message.edit(embed=embed, attachments=[discord.File(fp=image, filename=image_path.name)])
+            entry["regraded_at_utc"] = datetime.now(timezone.utc).isoformat()
+            state["reports"][track_id] = entry
+            self._write_state(state_file, state)
+
+    async def _embed(self, image_path, metadata, track_id, log_path):
 
         pilot = (
             metadata.get("pilot_display")
@@ -439,21 +571,7 @@ class WWIIDebrief(Plugin):
         embed.set_image(
             url=f"attachment://{image_path.name}"
         )
-
-        with image_path.open("rb") as image:
-
-            message = await channel.send(
-                embed=embed,
-                file=discord.File(
-                    fp=image,
-                    filename=image_path.name
-                ),
-                allowed_mentions=(
-                    discord.AllowedMentions.none()
-                )
-            )
-
-        return message.id
+        return embed
 
     async def _repair_previous_pilot_embed(
         self, cfg, directory, state_file, state
@@ -681,11 +799,24 @@ class WWIIDebrief(Plugin):
             worker.ignore_before = self._ignore_before(cfg)
             worker.signal_timing = "last" if str(cfg.get("signal_timing", "first") or "").strip().lower() == "last" else "first"
             worker.gt_pilot_names = self._switch(cfg, "gt_pilot_names", True)
+            worker.grade_wait_s = self._grade_wait(cfg)
             self._write_display_names(cfg, directory)
             self._write_sheet_settings(cfg, directory)
             created = await asyncio.to_thread(worker.poll)
+            regraded, worker.regraded = list(worker.regraded), []
             if created:
                 self.log.info('WWII realtime rendered tracks: %s', ', '.join(created))
+                try:
+                    await asyncio.to_thread(self._record_identities, directory, created)
+                except Exception:
+                    self.log.exception('WWII: recording pilot identities failed')
+            for track_id in regraded:
+                self.log.info('WWII late grade for %s: updating its post', track_id)
+                try:
+                    await self._update_post(track_id)
+                except Exception:
+                    self.log.exception('WWII: updating the post for %s failed', track_id)
+            if created or regraded:
                 await self._scan()
                 try:
                     await self._update_board()
@@ -732,12 +863,13 @@ class WWIIDebrief(Plugin):
         if not bool(cfg.get("greenie_board", True)) or not directory.is_dir():
             return None
         async with self._wwii_scan_lock:
-            passes = await asyncio.to_thread(greenie.load_passes, directory)
+            passes = await self._passes(directory, cfg)
             state = self._read_state(state_file) or {"reports": {}}
             board = state.get("greenie") if isinstance(state.get("greenie"), dict) else {}
             # Redraw when passes or board settings change; with a day window, also once a day.
             look = json.dumps([self._branding(cfg), self._best_days(cfg), int(cfg.get("greenie_columns", 10) or 10),
-                               self._display_names(cfg), self._min_landings(cfg), self._avg_min_landings(cfg),
+                               self._display_names(cfg), self._min_landings(cfg), self._avg_min_landings(cfg), self._avg_passes(cfg),
+                               self._identity_mode(cfg),
                                datetime.now().strftime("%Y-%m-%d") if self._best_days(cfg) else ""], sort_keys=True)
             fp = greenie.fingerprint(passes) + ":" + hashlib.sha1(look.encode()).hexdigest()[:12]
             if not force and board.get("fingerprint") == fp and (
@@ -749,7 +881,7 @@ class WWIIDebrief(Plugin):
             aliases = self._display_names(cfg)
             await asyncio.to_thread(greenie.render_board, passes, image, assets, columns, 25,
                                     "GREENIE BOARD", aliases, self._best_days(cfg), self._branding(cfg),
-                                    self._min_landings(cfg), self._avg_min_landings(cfg))
+                                    self._min_landings(cfg), self._avg_min_landings(cfg), self._avg_passes(cfg))
             board["fingerprint"] = fp
             if self._board_posting(cfg) and passes:
                 channel_id = int(cfg.get("greenie_channel_id", 0) or cfg.get("channel_id", 0) or 0)
@@ -1104,10 +1236,13 @@ class WWIIDebrief(Plugin):
     async def wwii_traps(self, interaction: discord.Interaction, pilot: str):
         _, directory, _ = self._paths()
         try:
-            passes = await asyncio.to_thread(greenie.load_passes, directory)
             cfg, _, _ = self._paths()
-            stats = greenie.pilot_stats(passes, self._best_days(cfg), self._avg_min_landings(cfg))
-            entry = stats.get(greenie.norm(pilot))
+            passes = await self._passes(directory, cfg)
+            stats = greenie.pilot_stats(passes, self._best_days(cfg), self._avg_min_landings(cfg),
+                                        self._avg_passes(cfg))
+            # find the pilot by any name they have flown under
+            entry = next((st for st in stats.values()
+                          if any(greenie.norm(p['pilot']) == greenie.norm(pilot) for p in st['passes'])), None)
             if entry is None:
                 await interaction.response.send_message(
                     f"No carrier passes recorded for **{discord.utils.escape_markdown(pilot)}** yet.",

@@ -1,6 +1,6 @@
 # WWII Carrier Debrief for DCSServerBot
 
-**Current release: v1.3.0.** See [CHANGELOG.md](CHANGELOG.md) for what changed.
+**Current release: v1.4.0.** See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 Live carrier-landing trap sheets and a greenie board on Discord for WWII carrier operations in DCS World,
 built for F4U Corsairs on Essex-class carriers.
@@ -112,6 +112,7 @@ See [INSTALL.md](INSTALL.md).
 | `show_flaps` | true | Show flaps 30° and full, the flap band under the airspeed, and warn if under 30° in the groove |
 | `show_hook` | true | Show when the hook came down (and warn if it was still up in the groove) |
 | `signal_label` | simple | LSO cut / wave-off marker: `simple` shows just CUT or WAVE-OFF; `detailed` adds seconds before touchdown, distance astern, height and the wave-off reason |
+| `gt_grade_wait_s` | 60 | Longest a pass waits for GT's grade before it is posted ungraded. A graded pass posts as soon as its grade arrives; a grade that comes later still updates the post and the board |
 | `signal_timing` | first | Where the cut / wave-off mark goes when GT's script repeats the call: `first` (when the LSO first gave it) or `last` (the last repeat) |
 | `gt_pilot_names` | true | Show pilot names as GT's script spells them (e.g. `Michel \| VMF-225`); the recorder writes `\|` as `_`. `false` keeps the recorder's spelling |
 | `greenie_board` | true | Keep the greenie board message up to date |
@@ -119,6 +120,8 @@ See [INSTALL.md](INSTALL.md).
 | `greenie_columns` | 10 | Passes shown per pilot on the board |
 | `greenie_min_landings` | 0 | A pilot appears on the greenie board once they have this many landings (traps). 0 = from their first pass; 5 = after their fifth landing |
 | `greenie_avg_min_landings` | 0 | The average grade (on the board and in `/wwii_traps`) is given once a pilot has this many landings; until then the board shows progress, e.g. "after 5 traps (3 so far)". 0 = from the first landing |
+| `greenie_avg_passes` | 10 | The average grade (board and `/wwii_traps`) covers each pilot's last N passes, matching the squares on the board. 0 = every pass on file (up to `cleanup_json_days`) |
+| `greenie_identity` | discord | How passes are matched to pilots, so one pilot flying under different names is one row: `discord` (the Discord account `/link` attached, else the DCS UCID, else the name), `ucid`, or `name` |
 | `personal_best_days` | 0 | Personal best on the board and in `/wwii_traps`: 0 = best ever, 30 = best in the last 30 days |
 | `display_names` | {} | Short names for the sheet and board, e.g. `{"Pappy_VMF-214_Blacksheep": "Pappy"}` |
 | `cleanup_png_days` | 0 | Delete trap-sheet images older than this (0 = never, minimum 14) |

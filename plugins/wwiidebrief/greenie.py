@@ -95,14 +95,47 @@ def load_passes(directory):
         }
         p['cat'] = category(p)
         out.append(p)
-    out.sort(key=lambda p: (p['mtime'], p['track']))
+    # in the order they were flown (a pass re-rendered with a late grade keeps its place)
+    out.sort(key=lambda p: (p['when'], p['track']))
     return out
+
+
+def assign_identities(passes, recorded=None, names_to_ucids=None, discord_by_ucid=None, mode='discord'):
+    """Give each pass an 'ident' so one pilot under several names shows as one row.
+
+    recorded: {track id: {'ucid', 'discord_id'}} saved when the pass was flown.
+    names_to_ucids: {normalized name: set of UCIDs} from the bot's player name history, for older passes.
+    discord_by_ucid: {UCID: Discord id} from /link.
+    mode: 'discord' (linked Discord account, else UCID, else name), 'ucid' (UCID, else name) or 'name'."""
+    recorded = recorded or {}
+    names_to_ucids = names_to_ucids or {}
+    discord_by_ucid = discord_by_ucid or {}
+    mode = str(mode or 'discord').strip().lower()
+    for p in passes:
+        p['ident'] = 'n:' + norm(p['pilot'])
+        if mode == 'name':
+            continue
+        rec = recorded.get(p['track']) or {}
+        ucid = rec.get('ucid')
+        if not ucid:
+            found = names_to_ucids.get(norm(p['pilot'])) or set()
+            if len(found) == 1:          # a name used by more than one player stays as a name
+                ucid = next(iter(found))
+        if not ucid:
+            continue
+        p['ucid'] = ucid
+        discord_id = discord_by_ucid.get(ucid) or rec.get('discord_id')
+        if mode == 'discord' and discord_id:
+            p['ident'] = f'd:{discord_id}'
+        else:
+            p['ident'] = f'u:{ucid}'
+    return passes
 
 
 def fingerprint(passes):
     h = hashlib.sha256()
     for p in passes:
-        h.update(f"{p['track']}|{p['cat']}|{p['grade']}|{p['score']}|{p['pilot']}\n".encode())
+        h.update(f"{p['track']}|{p['cat']}|{p['grade']}|{p['score']}|{p['pilot']}|{p.get('ident')}\n".encode())
     return h.hexdigest()[:20]
 
 
@@ -120,15 +153,18 @@ def personal_best(ps, best_days=0, now=None):
     return best, bool(best is ps[-1] and len(traps) > 1)
 
 
-def pilot_stats(passes, best_days=0, avg_min_landings=0):
+def pilot_stats(passes, best_days=0, avg_min_landings=0, avg_passes=10):
     """Per pilot (keyed by normalized name): display name, passes, averages, boarding rate, personal best.
-    avg_min_landings: the average grade is given once a pilot has that many traps (0 = from the first)."""
+    avg_min_landings: the average grade is given once a pilot has that many traps (0 = from the first).
+    avg_passes: the average covers the pilot's last N passes (0 = every pass on file)."""
     by = defaultdict(list)
     for p in passes:
-        by[norm(p['pilot'])].append(p)
+        by[p.get('ident') or norm(p['pilot'])].append(p)
     stats = {}
     for key, ps in by.items():
         graded = [p for p in ps if p['score'] is not None]
+        window = ps[-avg_passes:] if avg_passes else ps
+        avg_graded = [p for p in window if p['score'] is not None]
         traps = sum(1 for p in ps if p['result'] in TRAP_RESULTS)
         attempts = traps + sum(1 for p in ps if p['cat'] in ('bolter', 'waveoff'))
         dcount, dpts, dtext = Counter(), defaultdict(float), {}
@@ -143,9 +179,10 @@ def pilot_stats(passes, best_days=0, avg_min_landings=0):
             'best': best, 'best_is_new': best_new,
             'pilot': ps[-1]['pilot'], 'passes': ps, 'traps': traps, 'attempts': attempts,
             'boarding': (traps / attempts) if attempts else None,
-            'avg': (sum(float(p['score']) for p in graded) / len(graded))
-                   if graded and traps >= (avg_min_landings or 0) else None,
-            'avg_waiting': (avg_min_landings or 0) if graded and traps < (avg_min_landings or 0) else 0,
+            'avg': (sum(float(p['score']) for p in avg_graded) / len(avg_graded))
+                   if avg_graded and traps >= (avg_min_landings or 0) else None,
+            'avg_waiting': (avg_min_landings or 0) if avg_graded and traps < (avg_min_landings or 0) else 0,
+            'avg_passes': avg_passes,
             'graded': len(graded), 'common': common, 'last': ps[-1]['when'],
         }
     return stats
@@ -205,7 +242,7 @@ def fit_name(name, fontprop, max_px, sizes=(22, 20, 18, 16)):
 
 
 def render_board(passes, out_png, assets_dir=None, columns=10, max_pilots=25, title='GREENIE BOARD',
-                 aliases=None, best_days=0, branding=None, min_landings=0, avg_min_landings=0):
+                 aliases=None, best_days=0, branding=None, min_landings=0, avg_min_landings=0, avg_passes=10):
     """min_landings: a pilot appears once they have that many traps (0 = from their first pass)."""
     import matplotlib
     matplotlib.use('Agg')
@@ -230,7 +267,7 @@ def render_board(passes, out_png, assets_dir=None, columns=10, max_pilots=25, ti
         rgb = [int(accent[i:i + 2], 16) for i in (0, 2, 4)]
         GOLD = '#' + accent.lower()
         EDGE = '#' + ''.join(f'{round(c * 0.82 + g * 0.18):02x}' for c, g in zip(rgb, (6, 20, 31)))
-    stats = pilot_stats(passes, best_days, avg_min_landings)
+    stats = pilot_stats(passes, best_days, avg_min_landings, avg_passes)
     min_landings = max(0, int(min_landings or 0))
     waiting = 0
     if min_landings:
@@ -285,7 +322,7 @@ def render_board(passes, out_png, assets_dir=None, columns=10, max_pilots=25, ti
     x_board, x_pass = x_best + 175, x_best + 300
     t(x_name, 176, 'PILOT', 15, 'Bold', MUTED)
     t(x_sq, 176, f'LAST {columns} PASSES  (oldest to newest • number = wire)', 15, 'Bold', MUTED)
-    t(x_avg, 176, 'AVG GRADE', 15, 'Bold', MUTED)
+    t(x_avg, 176, f'AVG • LAST {avg_passes}' if avg_passes else 'AVG GRADE', 15, 'Bold', MUTED)
     t(x_best, 176, 'PERSONAL BEST' if not best_days or best_days <= 0 else f'BEST, LAST {best_days} DAYS',
       15, 'Bold', MUTED)
     t(x_board, 176, 'BOARDING', 15, 'Bold', MUTED)
@@ -381,7 +418,8 @@ def pilot_summary(stats_entry, recent=5, best_days=0):
     if s.get('avg_waiting'):
         lines.append(f"**Average:** after {s['avg_waiting']} landings ({s['traps']} so far)")
     else:
-        lines.append(f"**Average:** {letter(avg)} ({avg:.1f})" if avg is not None else '**Average:** no graded passes yet')
+        label = f"Average (last {s['avg_passes']} passes)" if s.get('avg_passes') else 'Average'
+        lines.append(f"**{label}:** {letter(avg)} ({avg:.1f})" if avg is not None else f'**{label}:** no graded passes yet')
     b = s['boarding']
     lines.append(f"**Boarding rate:** {b * 100:.0f}% ({s['traps']} of {s['attempts']})" if b is not None
                  else '**Boarding rate:** —')

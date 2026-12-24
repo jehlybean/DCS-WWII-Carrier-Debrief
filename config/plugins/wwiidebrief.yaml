@@ -22,6 +22,8 @@ DEFAULT:
                                  # America/Los_Angeles, or off
   distance_units: yards          # yards (as GTFreeFlyer's script reports them) or feet; heights stay in feet
   signal_label: simple           # LSO cut / wave-off label: simple (just CUT / WAVE-OFF) or detailed
+  gt_grade_wait_s: 60            # longest a pass waits for GT's grade before posting ungraded; a grade that comes
+                                 # later still updates the post. Graded passes post as soon as the grade arrives
   signal_timing: first           # where the cut / wave-off mark goes when GT repeats the call: first (when the
                                  # LSO first gave it) or last (the last repeat, as in v1.2.0)
   gt_pilot_names: true           # true: show names as GT's script spells them ("Michel | VMF-225"), since the
@@ -40,6 +42,9 @@ DEFAULT:
   personal_best_days: 0          # 0 = best ever; 30 = best in the last 30 days
   greenie_min_landings: 0        # a pilot joins the board after this many landings (traps); 0 = from their first pass
   greenie_avg_min_landings: 0    # the average grade is shown once a pilot has this many landings; 0 = from the first
+  greenie_avg_passes: 10         # the average grade covers each pilot's last N passes; 0 = every pass on file
+  greenie_identity: discord      # how passes are matched to pilots: discord (the account /link attached, else
+                                 # the DCS UCID, else the name), ucid, or name (as before)
 
   # --- housekeeping -------------------------------------------------------------------------------------
   cleanup_png_days: 0            # delete trap-sheet PNGs older than this (0 = keep forever; minimum 14)
